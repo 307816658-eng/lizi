@@ -1,0 +1,557 @@
+<html lang="zh">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<head>
+    <meta charset="UTF-8">
+    <title>赛博粒子</title>
+    <style>
+        body { margin: 0; overflow: hidden; background-color: #020202; font-family: "Microsoft YaHei", sans-serif; }
+        
+        /* 弹窗样式 */
+        #setup-modal {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0, 0, 0, 0.8);
+            z-index: 999; /* 保证在最顶层 */
+            display: flex; justify-content: center; align-items: center;
+            backdrop-filter: blur(8px);
+            transition: opacity 0.5s ease;
+        }
+        .modal-content {
+            width: 420px; padding: 40px;
+            border: 1px solid rgba(0, 243, 255, 0.3);
+            box-shadow: 0 0 30px rgba(0, 243, 255, 0.1);
+            background: rgba(10, 10, 10, 0.95);
+            text-align: center; color: #00f3ff;
+            border-radius: 16px;
+        }
+        .input-group { margin: 20px 0; text-align: left; }
+        .input-group label { display: block; margin-bottom: 6px; color: #888; font-size: 13px; }
+        input[type="text"] {
+            width: 100%; padding: 10px; background: #111; border: 1px solid #333; 
+            color: white; font-size: 16px; border-radius: 6px; outline: none;
+        }
+        input[type="text"]:focus { border-color: #00f3ff; }
+        
+        button#launch-btn {
+            width: 100%; padding: 14px; margin-top: 20px;
+            background: linear-gradient(90deg, #00f3ff, #0055ff);
+            color: #fff; font-weight: bold; border: none; border-radius: 8px;
+            cursor: pointer; font-size: 16px; letter-spacing: 1px;
+            box-shadow: 0 0 15px rgba(0, 243, 255, 0.3);
+        }
+        button#launch-btn:hover { filter: brightness(1.2); }
+
+        /* 左上角预览框 */
+        #preview-container {
+            position: absolute; top: 20px; left: 20px; z-index: 100; 
+            width: 180px; height: 135px;
+            border: 1px solid rgba(0, 243, 255, 0.3); 
+            background: rgba(0, 0, 0, 0.8);
+            border-radius: 8px; overflow: hidden;
+            opacity: 0; transition: opacity 0.5s;
+            pointer-events: none; 
+        }
+        #video-input { display: none; }
+        #output-canvas { width: 100%; height: 100%; transform: scaleX(-1); }
+
+        /* 状态文字 */
+        .ui-label {
+            position: absolute; bottom: 30px; left: 30px; z-index: 50;
+            color: rgba(255,255,255,0.7); font-size: 14px; pointer-events: none; opacity: 0;
+            text-shadow: 0 0 5px #00f3ff;
+            background: rgba(0,0,0,0.5); padding: 10px 20px; border-radius: 20px;
+            border: 1px solid rgba(255,255,255,0.1);
+        }
+        .highlight { color: #00f3ff; font-weight: bold; }
+        
+        /* ThreeJS Canvas */
+        canvas[data-engine="three.js"] { position: fixed; top: 0; left: 0; z-index: 0; }
+        /* GitHub 毛玻璃按钮 */
+        #github-link {
+            position: absolute;
+            bottom: 30px;
+            right: 30px;
+            z-index: 50;
+            width: 48px;
+            height: 48px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            background: rgba(0, 0, 0, 0.5);
+            -webkit-backdrop-filter: blur(8px);
+            backdrop-filter: blur(8px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 12px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            text-decoration: none;
+        }
+        #github-link:hover {
+            background: rgba(0, 243, 255, 0.15);
+            border-color: rgba(0, 243, 255, 0.6);
+            box-shadow: 0 0 15px rgba(0, 243, 255, 0.3);
+            transform: translateY(-3px);
+        }
+        #github-link svg {
+            width: 26px;
+            height: 26px;
+            fill: rgba(255, 255, 255, 0.7);
+            transition: fill 0.3s ease;
+        }
+        #github-link:hover svg {
+            fill: #00f3ff;
+        }
+        @media (max-width: 768px) {
+        body {
+            flex-direction: column; 
+        }
+        
+        .sidebar {
+            width: 100%;
+            height: auto;
+            border-right: none;
+            border-bottom: 1px solid rgb(var(--mdui-color-outline-variant));
+            z-index: 1000;
+        }
+
+        .drag-handle, .sidebar-header {
+            display: none !important; 
+        }
+
+        .sidebar mdui-list, .project-list {
+            display: flex;
+            flex-direction: row;
+            overflow-x: auto;
+            padding: 5px;
+            white-space: nowrap; 
+        }
+
+        .sidebar mdui-list-item {
+            margin: 0 5px;
+            flex-shrink: 0; 
+        }
+
+        .main-wrapper, .editor-container {
+            padding: 15px; 
+        }
+
+        .page {
+            padding: 15px;
+        }
+
+        mdui-dialog {
+            width: 95vw !important;
+        }
+        
+        .status-card h2 {
+            font-size: 1rem !important;
+        }
+    }
+    </style>
+
+    <script src="./vendor/mediapipe/camera_utils/camera_utils.js"></script>
+    <script src="./vendor/mediapipe/control_utils/control_utils.js"></script>
+    <script src="./vendor/mediapipe/drawing_utils/drawing_utils.js"></script>
+    <script src="./vendor/mediapipe/hands/hands.js"></script>
+
+    <script type="importmap">
+        { "imports": { "three": "./vendor/three/0.160.0/build/three.module.js", "three/addons/": "./vendor/three/0.160.0/examples/jsm/" } }
+    </script>
+</head>
+<body>
+
+<div id="setup-modal">
+    <div class="modal-content">
+        <h2>系统启动</h2>
+        <div class="input-group">
+            <label>显示文字</label>
+            <input type="text" id="user-text" value="赛博粒子" placeholder="输入文字...">
+        </div>
+        <div class="input-group">
+            <label>上传图片 (可选)</label>
+            <input type="file" id="user-image" accept="image/*" style="display:block; font-size:12px; color:#666" title="上传图片" placeholder="选择图片文件">
+        </div>
+        <button id="launch-btn">初始化</button>
+    </div>
+</div>
+
+<div id="preview-container">
+    <video id="video-input"></video>
+    <canvas id="output-canvas" width="320" height="240"></canvas>
+</div>
+
+<div class="ui-label">
+    [ SYSTEM ] <span id="status-text" class="highlight">WAITING...</span><br>
+    🖐 张手 = 粒子爆发 | ✊ 握拳 = 聚合显示
+</div>
+<a href="https://github.com/qingqiu66/lizi" target="_blank" id="github-link" title="查看Github">
+    <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+        <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/>
+    </svg>
+</a>
+
+<script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+    import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+    import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+
+    const CONFIG = {
+        particleCount: 55000,  
+        baseSize: 3.5,     
+        bloomStrength: 1.3,    
+        bloomThreshold: 0.2, 
+        colors: [new THREE.Color('#00eaff'), new THREE.Color('#ff0055')]
+    };
+
+    let scene, camera, renderer, composer, points;
+    let gestureIntensity = 1.0; 
+    let smoothedIntensity = 1.0;
+    let lastHandTime = 0;
+    let isAutoMode = true;
+
+    // UI 交互
+    const launchBtn = document.getElementById('launch-btn');
+    const setupModal = document.getElementById('setup-modal');
+
+    launchBtn.addEventListener('click', async () => {
+        launchBtn.innerText = "LOADING...";
+        const textVal = document.getElementById('user-text').value || "赛博粒子";
+        const fileInput = document.getElementById('user-image');
+        
+        let imgUrl = null;
+        if(fileInput.files[0]) {
+            imgUrl = URL.createObjectURL(fileInput.files[0]);
+        }
+
+        // 隐藏弹窗
+        setupModal.style.opacity = 0;
+        setTimeout(() => setupModal.style.display = 'none', 500);
+        
+        // 显示 UI
+        document.querySelector('.ui-label').style.opacity = 1;
+        document.getElementById('preview-container').style.opacity = 1;
+        
+        // 生成内容
+        await createParticles(textVal, imgUrl);
+        
+        // 启动摄像头
+        initCamera();
+        
+        lastHandTime = performance.now(); 
+    });
+
+    // --- 1. 场景初始化 ---
+    function initScene() {
+        scene = new THREE.Scene();
+        scene.fog = new THREE.FogExp2(0x020202, 0.002); 
+
+        camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.z = 130;
+
+        renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: "high-performance" });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.domElement.setAttribute('data-engine', 'three.js'); // 用于CSS定位
+        document.body.appendChild(renderer.domElement);
+
+        const renderScene = new RenderPass(scene, camera);
+        
+        // 修复过曝问题的关键参数
+        const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 1.5, 0.4, 0.85);
+        bloomPass.threshold = CONFIG.bloomThreshold;
+        bloomPass.strength = CONFIG.bloomStrength; 
+        bloomPass.radius = 0.4;
+
+        composer = new EffectComposer(renderer);
+        composer.addPass(renderScene);
+        composer.addPass(bloomPass);
+
+        const controls = new OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.autoRotate = true;
+        controls.autoRotateSpeed = 0.8; 
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            composer.setSize(window.innerWidth, window.innerHeight);
+        });
+    }
+
+    // --- 2. 粒子生成  ---
+    async function createParticles(text, imageSrc) {
+        if(points) { 
+            scene.remove(points); 
+            points.geometry.dispose(); 
+            points.material.dispose();
+        }
+
+        const canvas = document.createElement('canvas');
+        const ctx = canvas.getContext('2d');
+        const size = 1024; 
+        canvas.width = size; canvas.height = size;
+        
+        ctx.fillStyle = '#000000';
+        ctx.fillRect(0, 0, size, size);
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+
+        let img = null;
+        if (imageSrc) {
+            try {
+                img = await new Promise((resolve) => {
+                    const i = new Image();
+                    i.onload = () => resolve(i);
+                    i.onerror = () => resolve(null);
+                    i.src = imageSrc;
+                });
+            } catch(e) {}
+        }
+
+        ctx.fillStyle = '#ffffff';
+        if (img) {
+            const aspect = img.width / img.height;
+            let drawW = size * 0.75; // 稍微缩点，留出边距
+            let drawH = drawW / aspect;
+            if(drawH > size * 0.75) { drawH = size * 0.75; drawW = drawH * aspect; }
+            ctx.drawImage(img, (size - drawW)/2, (size - drawH)/2, drawW, drawH);
+            
+            if(text && text !== "赛博粒子") {
+                ctx.font = 'bold 80px "Microsoft YaHei"';
+                ctx.fillText(text, size/2, size - 80);
+            }
+        } else {
+            ctx.font = '900 220px "Microsoft YaHei", sans-serif';
+            ctx.fillText(text, size/2, size/2);
+        }
+
+        const data = ctx.getImageData(0, 0, size, size).data;
+        const targetPositions = [];
+        
+        // 增加采样密度，保证细节
+        for(let y=0; y<size; y+=3) { 
+            for(let x=0; x<size; x+=3) {
+                if(data[(y*size+x)*4] > 60) {
+                    const px = (x - size/2) * 0.35;
+                    const py = -(y - size/2) * 0.35;
+                    // 厚度控制在 +/- 4，既有立体感又不会糊
+                    const pz = (Math.random() - 0.5) * 8.0; 
+                    targetPositions.push(px, py, pz);
+                }
+            }
+        }
+
+        // 兜底逻辑
+        if(targetPositions.length < 100) {
+            for(let i=0; i<3000; i++) {
+                const angle = i * 0.05;
+                targetPositions.push(Math.cos(angle)*40, Math.sin(angle)*40, (Math.random()-0.5)*10);
+            }
+        }
+
+        const count = CONFIG.particleCount;
+        const posArr = new Float32Array(count * 3);
+        const targetArr = new Float32Array(count * 3);
+        const randomArr = new Float32Array(count * 3);
+        const colorArr = new Float32Array(count * 3);
+        const sizeArr = new Float32Array(count);
+
+        for(let i=0; i<count; i++) {
+            const tIdx = i % (targetPositions.length / 3);
+            targetArr[i*3] = targetPositions[tIdx*3];
+            targetArr[i*3+1] = targetPositions[tIdx*3+1];
+            targetArr[i*3+2] = targetPositions[tIdx*3+2];
+
+            const r = 180 + Math.random() * 180;
+            const theta = Math.random() * Math.PI * 2;
+            const phi = Math.acos(2 * Math.random() - 1);
+            randomArr[i*3] = r * Math.sin(phi) * Math.cos(theta);
+            randomArr[i*3+1] = r * Math.sin(phi) * Math.sin(theta);
+            randomArr[i*3+2] = r * Math.cos(phi);
+
+            posArr[i*3] = randomArr[i*3];
+            posArr[i*3+1] = randomArr[i*3+1];
+            posArr[i*3+2] = randomArr[i*3+2];
+
+            const c = Math.random() > 0.5 ? CONFIG.colors[0] : CONFIG.colors[1];
+            colorArr[i*3] = c.r; colorArr[i*3+1] = c.g; colorArr[i*3+2] = c.b;
+            sizeArr[i] = Math.random(); 
+        }
+
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
+        geo.setAttribute('aTarget', new THREE.BufferAttribute(targetArr, 3));
+        geo.setAttribute('aRandom', new THREE.BufferAttribute(randomArr, 3));
+        geo.setAttribute('color', new THREE.BufferAttribute(colorArr, 3));
+        geo.setAttribute('size', new THREE.BufferAttribute(sizeArr, 1));
+
+        const mat = new THREE.ShaderMaterial({
+            uniforms: {
+                uTime: { value: 0 },
+                uProgress: { value: 0 },
+                uBaseSize: { value: CONFIG.baseSize }
+            },
+            vertexShader: `
+                uniform float uTime;
+                uniform float uProgress;
+                uniform float uBaseSize;
+                attribute vec3 aTarget;
+                attribute vec3 aRandom;
+                attribute vec3 color;
+                attribute float size;
+                varying vec3 vColor;
+                varying float vProgress;
+
+                void main(){
+                    vColor = color;
+                    float t = smoothstep(0.0, 1.0, uProgress);
+                    vProgress = t;
+
+                    vec3 pos = mix(aRandom, aTarget, t);
+
+                    // 散开时加噪点
+                    if(t < 0.8) {
+                        float noise = sin(pos.y * 0.2 + uTime * 2.0);
+                        pos.x += noise * (1.0 - t) * 3.0;
+                    }
+                    
+                    // 聚合时稳定，只做微弱呼吸
+                    if(t > 0.9) {
+                        pos.z += sin(uTime) * 1.5;
+                    }
+
+                    vec4 mvPosition = modelViewMatrix * vec4(pos, 1.0);
+                    // 减小系数 100.0 (原 150.0)，防止过大
+                    gl_PointSize = size * uBaseSize * (100.0 / -mvPosition.z);
+                    gl_Position = projectionMatrix * mvPosition;
+                }
+            `,
+            fragmentShader: `
+                varying vec3 vColor;
+                varying float vProgress;
+                void main(){
+                    float d = distance(gl_PointCoord, vec2(0.5));
+                    if(d > 0.5) discard;
+                    
+                    // 核心亮，边缘快速衰减 -> 锐化效果
+                    float glow = 1.0 - d * 2.0;
+                    glow = pow(glow, 2.5); 
+                    
+                    gl_FragColor = vec4(vColor, glow);
+                }
+            `,
+            transparent: true,
+            depthWrite: false,
+            blending: THREE.AdditiveBlending
+        });
+
+        points = new THREE.Points(geo, mat);
+        scene.add(points);
+    }
+
+    // --- 3. 摄像头修复 ---
+    async function initCamera() {
+        if (!window.Hands) { console.error("MediaPipe Load Failed"); return; }
+        
+        const canvas = document.getElementById('output-canvas');
+        const ctx = canvas.getContext('2d');
+        const hands = new window.Hands({locateFile: (file) => `./vendor/mediapipe/hands/${file}`});
+        
+        hands.setOptions({ 
+            maxNumHands: 1, 
+            modelComplexity: 1, 
+            minDetectionConfidence: 0.5, 
+            minTrackingConfidence: 0.5 
+        });
+
+        hands.onResults(results => {
+            // 清空画布，保持透明
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                // 只要检测到手，立即取消自动模式
+                isAutoMode = false;
+                lastHandTime = performance.now();
+
+                const lm = results.multiHandLandmarks[0];
+                
+                // 绘制骨骼 (青色连接线，红色关节)
+                if(window.drawConnectors && window.HAND_CONNECTIONS) {
+                    window.drawConnectors(ctx, lm, window.HAND_CONNECTIONS, {color: '#00f3ff', lineWidth: 2});
+                }
+                if(window.drawLandmarks) {
+                    window.drawLandmarks(ctx, lm, {color: '#ff0055', lineWidth: 1});
+                }
+                
+                // 计算比例：手指长度 / 手掌长度 (适应远近)
+                const wrist = lm[0];
+                const tip = lm[12]; // 中指尖
+                const mcp = lm[9];  // 中指根
+                const palmLen = Math.sqrt(Math.pow(mcp.x - wrist.x, 2) + Math.pow(mcp.y - wrist.y, 2));
+                const fingerLen = Math.sqrt(Math.pow(tip.x - wrist.x, 2) + Math.pow(tip.y - wrist.y, 2));
+                
+                const ratio = fingerLen / palmLen;
+                // ratio > 2.0 约为张开， ratio < 1.2 约为握拳
+                let val = (ratio - 1.2) / (2.0 - 1.2); 
+                val = Math.max(0, Math.min(1, val));
+                
+                gestureIntensity = val;
+                
+                document.getElementById('status-text').innerText = `CONTROL: ${(val*100).toFixed(0)}%`;
+                document.getElementById('status-text').style.color = '#00f3ff';
+            } else {
+                // 丢失手势
+                document.getElementById('status-text').innerText = "SEARCHING...";
+                document.getElementById('status-text').style.color = '#555';
+                
+                // 如果超过3秒没检测到手，才进入自动模式
+                if (performance.now() - lastHandTime > 3000) {
+                    isAutoMode = true;
+                }
+            }
+        });
+
+        const video = document.getElementById('video-input');
+        const camera = new window.Camera(video, {
+            onFrame: async () => { await hands.send({image: video}); },
+            width: 320, height: 240
+        });
+        
+        try {
+            await camera.start();
+            console.log("Camera started");
+        } catch (e) {
+            console.error("Camera failed", e);
+            document.getElementById('status-text').innerText = "CAMERA ERROR";
+        }
+    }
+
+    // --- 4. 动画循环 ---
+    function animate() {
+        requestAnimationFrame(animate);
+        const time = performance.now() * 0.001;
+
+        if (isAutoMode) {
+            gestureIntensity = (Math.sin(time * 0.8) + 1) * 0.5;
+        }
+
+        smoothedIntensity += (gestureIntensity - smoothedIntensity) * 0.08;
+        const uProg = 1.0 - smoothedIntensity;
+
+        if(points) {
+            points.material.uniforms.uTime.value = time;
+            points.material.uniforms.uProgress.value = uProg;
+        }
+        composer.render();
+    }
+
+    initScene();
+    createParticles("赛博粒子", null); // 默认预览
+    animate();
+
+</script>
+</body>
+</html>
