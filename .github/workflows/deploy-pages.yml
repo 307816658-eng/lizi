@@ -8,7 +8,6 @@ on:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    if: ${{ vars.CLOUDFLARE_PROJECT_NAME != '' }}
     permissions:
       contents: read
       deployments: write
@@ -35,4 +34,4 @@ jobs:
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: pages deploy . --project-name=${{ vars.CLOUDFLARE_PROJECT_NAME }} --branch=main
+          command: pages deploy . --project-name=lizi --branch=main
